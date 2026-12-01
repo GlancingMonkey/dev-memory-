@@ -309,6 +309,13 @@
           "default": "",
           "description": "AI 대화를 🔑 AI 키로 직접 부를 때 쓸 모델. 비우면 회사별 기본값 (OpenAI gpt-6-luna · Anthropic claude-haiku-5-5 · Gemini gemini-3.5-flash-lite)"
         },
+        "codeMemory.studyAiRoute": {
+          "type": "string",
+          "enum": ["direct", "server"],
+          "enumDescriptions": ["🔑 내 키가 있으면 그 회사 API 를 바로 부른다 (서버 없어도 됨)", "항상 서버 POST /study 로 보낸다. 내 키 쓰기가 켜져 있으면 키를 X-LLM-API-Key 헤더로 같이 보낸다"],
+          "default": "direct",
+          "description": "공부 화면 AI 기능(쉬운 설명 · 채점 · 비교 · 개념 찾기 …)을 어디로 보낼지. AI 대화는 이 설정과 상관없다"
+        },
         "codeMemory.localRun": {
           "type": "boolean",
           "default": true,

@@ -5,9 +5,10 @@ import { ChatController } from './chat';
 import { CodeMemoryHub } from './hub';
 import { ProjectLocations } from './projectLocations';
 import {
-  adjustEndLine, clamp, EmbeddingStatus, findFunctionNameByRegex, formatSeconds, maskSecrets, parseSaveResponse, pickSymbol, SaveUnconfirmedError,
-  scanSecrets, SimpleSymbol,
+  adjustEndLine, clamp, EmbeddingStatus, findFunctionNameByRegex, formatSeconds, maskSecrets, parseSaveResponse, pickSymbol,
+  SaveUnconfirmedError, scanSecrets, SimpleSymbol,
 } from './logic';
+import { detectConcepts, STUDY_CONCEPTS } from './study';
 
 // 저장 전 비밀값 확인 때 에디터에 표시하는 노란 물결
 const secretDecoration = vscode.window.createTextEditorDecorationType({
@@ -230,7 +231,7 @@ async function postSnippet(snippet: Snippet): Promise<SaveResult> {
   const timeoutSec = clamp(config.get<number>('saveTimeoutSeconds'), 1, 300, 10);
 
   // 계약의 7개 필드만 골라서 보낸다 (객체를 통째로 넘기지 않는다)
-  const body = {
+  const body: Record<string, unknown> = {
     project_name: snippet.project_name,
     file_path: snippet.file_path,
     language: snippet.language,
@@ -239,28 +240,37 @@ async function postSnippet(snippet: Snippet): Promise<SaveResult> {
     end_line: snippet.end_line,
     code: snippet.code,
   };
-
-  let res: Response;
-  let text: string;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutSec * 1000),
-    });
-    text = await res.text();   // 응답 본문을 읽는 중의 시간 초과도 같은 안내로 처리한다.
-  } catch (err) {
-    // 시간 초과: 서버는 이미 저장했을 수 있다 → 다시 보내지 말고 확인부터 하게 안내
-    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-      throw new SaveUnconfirmedError(
-        `응답 시간 초과 (${timeoutSec}초). 서버에는 저장됐을 수 있습니다`
-      );
-    }
-    // 응답을 받지 못했다는 이유만으로 서버에 저장되지 않았다고 단정하지 않는다.
-    const reason = err instanceof Error ? err.message : String(err);
-    throw new SaveUnconfirmedError(`저장 응답을 받지 못했습니다: ${url} (${reason})`);
+  // 코드에 쓰인 개념 ID (loop · list_comp …) — 개념별 검색용 (PR #75 의 선택 필드 concepts)
+  const concepts = detectConcepts(snippet.code, snippet.language, snippet.function_name, STUDY_CONCEPTS).map((h) => h.id);
+  if (concepts.length) {
+    body.concepts = concepts;
   }
+
+  const send = async (payload: Record<string, unknown>): Promise<{ res: Response; text: string }> => {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(timeoutSec * 1000),
+      });
+      return { res, text: await res.text() };   // 응답 본문을 읽는 중의 시간 초과도 같은 안내로 처리한다.
+    } catch (err) {
+      // 시간 초과: 서버는 이미 저장했을 수 있다 → 다시 보내지 말고 확인부터 하게 안내
+      if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+        throw new SaveUnconfirmedError(
+          `응답 시간 초과 (${timeoutSec}초). 서버에는 저장됐을 수 있습니다`
+        );
+      }
+      // 응답을 받지 못했다는 이유만으로 서버에 저장되지 않았다고 단정하지 않는다.
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new SaveUnconfirmedError(`저장 응답을 받지 못했습니다: ${url} (${reason})`);
+    }
+  };
+
+  // 다시 보내지 않는다 — id 없는 503 이어도 DB 에는 저장됐을 수 있어서 "저장 여부 확인 필요"로 안내한다 (parseSaveResponse)
+  const { res, text } = await send(body);
+  const conceptNote = concepts.length ? ` · 개념 ${concepts.join(', ')}` : '';
 
   const elapsedMs = Date.now() - started;
   // HTTP 503도 계약에 따라 읽는다. 원문 저장이 확인된 ID가 있으면 결과와 기록에 유지한다.
@@ -268,7 +278,7 @@ async function postSnippet(snippet: Snippet): Promise<SaveResult> {
   return {
     id: parsed.id,
     mock: false,
-    detail: `POST ${url} → HTTP ${res.status} ${text} (${formatSeconds(elapsedMs)})`,
+    detail: `POST ${url} → HTTP ${res.status} ${text} (${formatSeconds(elapsedMs)})${conceptNote}`,
     elapsedMs,
     embedding: parsed.embedding,
     embeddingError: parsed.embeddingError,
@@ -539,6 +549,7 @@ export async function activate(context: vscode.ExtensionContext) {
     follower: () => searchProvider.follower,
     studyChanged: () => searchProvider.refreshStudy(),
     log: (line) => output.appendLine(`[${new Date().toLocaleTimeString()}] ${line}`),
+    searchConcept: (name, id) => searchProvider.searchFor(name, { concept: id }),
   });
   searchProvider.setHubOpener((item, tab) => hub.open(item, tab));
   context.subscriptions.push(

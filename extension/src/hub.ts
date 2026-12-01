@@ -33,6 +33,7 @@ interface Deps {
   studyChanged: () => void;            // 사이드바 오늘 복습 · 개념 지도 다시 그리기
   log: (line: string) => void;         // 출력 > Code Memory
   demoDone: (id: string) => void;      // 시연 모드 순서 자동 체크
+  searchConcept: (name: string, id: string) => Promise<void>;   // 사이드바 검색을 그 개념 범위로
 }
 
 export class CodeMemoryHub {
@@ -163,7 +164,9 @@ export class CodeMemoryHub {
         const mock = vscode.workspace.getConfiguration('codeMemory').get<boolean>('mock', true);
         try {
           // 🔑 AI 키가 있으면 그 회사 API 로 바로 (Backend 의 /study 와 같은 모양으로 받아 같은 검사)
-          const own = await this.d.ownKey();
+          //   설정 codeMemory.studyAiRoute = server 면 내 키가 있어도 서버로 (키는 헤더로 같이 — keyForRequest)
+          const route = vscode.workspace.getConfiguration('codeMemory').get<string>('studyAiRoute', 'direct');
+          const own = route === 'server' ? undefined : await this.d.ownKey();
           if (own && (mode === 'concepts' || AI_MODES.includes(mode as StudyMode))) {
             const known = STUDY_CONCEPTS.map((c) => `${c.id}: ${c.name}`);
             const raw = await studyDirect(mode, mode === 'concepts' ? { ...base, known } : base, own);
@@ -278,6 +281,10 @@ export class CodeMemoryHub {
       }
       case 'url':
         if (typeof m.url === 'string' && /^https:\/\//.test(m.url)) { await vscode.env.openExternal(vscode.Uri.parse(m.url)); }
+        break;
+      case 'searchConcept':
+        // 개념 지도 → 그 개념을 쓴 저장 코드를 사이드바에서 (GET /search?concept=)
+        if (typeof m.id === 'string' && typeof m.name === 'string') { await this.d.searchConcept(m.name, m.id); }
         break;
       case 'popout':
         if (await this.hasCommand('workbench.action.moveEditorToNewWindow')) {
