@@ -48,6 +48,7 @@
 - 서버가 `filters` 를 돌려주지 않으면 "화면에서만 거름" 경고, AI 답변에 "범위 무시 · 전체 DB" 표시
 - 기존 "받은 결과 안에서만 거르는" 선택 상자 제거, `/ask` 오류 detail 객체({code, message}) 표시
 - 개념 칩(반복문 · 재귀 …) → `GET /search?concept=` 로 그 개념 ID 가 저장된 코드만, 개념 지도의 "🔍 이 개념 쓴 내 코드 찾기". 저장할 때 코드에서 찾은 개념 ID 를 `concepts` 로 같이 보냄 (PR #75).
+- 설정 `codeMemory.studyAiRoute`(direct · server): server 면 공부 AI 를 내 키가 있어도 서버 `/study` 로, 키는 헤더로 같이
 
 ### Code Memory 탭
 - 공부 · 실행 과정 보기 · AI 대화 · 개념 지도를 코드 옆 탭 하나로 옮기고 사이드바는 검색 · 오늘 복습만 (예전 사이드바 공부 화면 · AI 대화 칸은 정리해서 뺌)

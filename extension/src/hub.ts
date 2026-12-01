@@ -164,7 +164,9 @@ export class CodeMemoryHub {
         const mock = vscode.workspace.getConfiguration('codeMemory').get<boolean>('mock', true);
         try {
           // 🔑 AI 키가 있으면 그 회사 API 로 바로 (Backend 의 /study 와 같은 모양으로 받아 같은 검사)
-          const own = await this.d.ownKey();
+          //   설정 codeMemory.studyAiRoute = server 면 내 키가 있어도 서버로 (키는 헤더로 같이 — keyForRequest)
+          const route = vscode.workspace.getConfiguration('codeMemory').get<string>('studyAiRoute', 'direct');
+          const own = route === 'server' ? undefined : await this.d.ownKey();
           if (own && (mode === 'concepts' || AI_MODES.includes(mode as StudyMode))) {
             const known = STUDY_CONCEPTS.map((c) => `${c.id}: ${c.name}`);
             const raw = await studyDirect(mode, mode === 'concepts' ? { ...base, known } : base, own);
