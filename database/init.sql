@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS snippets (
     start_line INTEGER NOT NULL,
     end_line INTEGER NOT NULL,
     code TEXT NOT NULL,
+    concepts TEXT[] NOT NULL DEFAULT '{}'::text[],
     embedding vector(768),
     embedding_status TEXT NOT NULL DEFAULT 'pending'
         CONSTRAINT snippets_embedding_status_check
@@ -23,4 +24,6 @@ CREATE INDEX IF NOT EXISTS idx_snippets_project_name
 
 CREATE INDEX IF NOT EXISTS idx_snippets_language
     ON snippets(language);
-    
+
+CREATE INDEX IF NOT EXISTS idx_snippets_concepts
+    ON snippets USING GIN (concepts);
