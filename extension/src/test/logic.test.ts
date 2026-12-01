@@ -1,7 +1,7 @@
 // logic.ts 단위 테스트 — VS Code 없이 돌아간다: npm run test:unit
 import * as assert from 'assert';
 import {
-  addUsage, adjustEndLine, groupDuplicates, parseDeleteResponse, canSendKey, guessProvider, maskKey, validateKey, evalToCsv, evalToMarkdown, EvalRow, parseEvalQuestions, rankOf, summarizeEval, compareSource, maskSecrets, scanSecrets, buildSearchUrl, checkAppliedFilter, errorDetailText, filterLocally, hasFilter, normalizeFilter, parseFilterOptions, answerToMarkdown, askCacheKey, AskError, buildAskRequest, endsWithQuestionMark, isVagueQuestion, localDateKey, parseSse, todayUsage, looksLikeQuestion, askErrorFor, clamp, extractCitations, findFunctionNameByRegex, formatSeconds, isStorageUnavailable, parseAskResponse, parseSaveResponse, pickSymbol, reindent, SaveUnconfirmedError, SimpleSymbol,
+  addUsage, adjustEndLine, groupDuplicates, parseDeleteResponse, canSendKey, guessProvider, maskKey, validateKey, evalToCsv, evalToMarkdown, EvalRow, parseEvalQuestions, rankOf, summarizeEval, compareSource, maskSecrets, scanSecrets, buildSearchUrl, checkAppliedFilter, errorDetailText, filterLocally, hasFilter, normalizeFilter, parseFilterOptions, answerToMarkdown, askCacheKey, AskError, buildAskRequest, endsWithQuestionMark, isVagueQuestion, localDateKey, parseSse, todayUsage, looksLikeQuestion, askErrorFor, clamp, extractCitations, findFunctionNameByRegex, formatSeconds, parseAskResponse, parseSaveResponse, pickSymbol, reindent, SaveUnconfirmedError, SimpleSymbol,
 } from '../logic';
 
 const linesOf = (src: string) => {
@@ -563,18 +563,12 @@ suite('parseDeleteResponse — 저장 코드 삭제 응답', () => {
   });
 });
 
-suite('개념 필터 — GET /search?concept= · POST /snippets concepts (PR #75)', () => {
+suite('개념 필터 — GET /search?concept= (PR #75)', () => {
   test('주소에 개념 ID 를 붙이고, 응답 filters.concept 가 같아야 적용으로 본다', () => {
     const f = normalizeFilter({ language: 'python', concept: 'list_comp' });
     assert.strictEqual(new URL(buildSearchUrl('http://h', 'a', 5, f)).searchParams.get('concept'), 'list_comp');
     assert.strictEqual(checkAppliedFilter(f, { project: null, language: 'python', concept: 'list_comp' }), 'applied');
     assert.strictEqual(checkAppliedFilter(f, { project: null, language: 'python' }), 'ignored');
     assert.strictEqual(checkAppliedFilter(normalizeFilter({ language: 'python' }), { project: null, language: 'python' }), 'applied');
-  });
-  test('개념을 뺀 재저장은 id 없는 503 일 때만', () => {
-    assert.strictEqual(isStorageUnavailable('{"detail":"Snippet storage unavailable"}', 503), true);
-    assert.strictEqual(isStorageUnavailable('{"id":7,"message":"snippet saved","embedding_status":null,"embedding_error":"embedding_storage_failed"}', 503), false);
-    assert.strictEqual(isStorageUnavailable('{"detail":"x"}', 500), false);
-    assert.strictEqual(isStorageUnavailable('<html>', 503), false);
   });
 });

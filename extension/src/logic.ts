@@ -567,20 +567,6 @@ export function filterLocally<T extends { project_name: string | null; language:
     && (!f.concept || !conceptsOf || conceptsOf(r).includes(f.concept)));
 }
 
-// 개념을 붙인 저장이 "원문 저장 자체가 안 됨(503, id 없음)"으로 끝났는지 — DB 에 concepts 컬럼이 아직 없을 때.
-//   이때만 개념을 빼고 한 번 더 보낸다. id 가 있는 503(검색 준비만 실패)은 이미 저장된 것이라 다시 보내면 안 된다
-export function isStorageUnavailable(text: string, httpStatus: number): boolean {
-  if (httpStatus !== 503) {
-    return false;
-  }
-  try {
-    const data = JSON.parse(text) as unknown;
-    return !data || typeof data !== 'object' || typeof (data as { id?: unknown }).id !== 'number';
-  } catch {
-    return false;
-  }
-}
-
 // GET /filters → { projects: [{name, count}], languages: [{name, count}] }  (이름 배열만 와도 된다)
 export interface FilterOption {
   name: string;

@@ -5,7 +5,7 @@ import { ChatController } from './chat';
 import { CodeMemoryHub } from './hub';
 import { ProjectLocations } from './projectLocations';
 import {
-  adjustEndLine, clamp, EmbeddingStatus, findFunctionNameByRegex, formatSeconds, isStorageUnavailable, maskSecrets, parseSaveResponse, pickSymbol,
+  adjustEndLine, clamp, EmbeddingStatus, findFunctionNameByRegex, formatSeconds, maskSecrets, parseSaveResponse, pickSymbol,
   SaveUnconfirmedError, scanSecrets, SimpleSymbol,
 } from './logic';
 import { detectConcepts, STUDY_CONCEPTS } from './study';
@@ -217,9 +217,6 @@ interface SaveResult {
   embeddingError?: string | null;
 }
 
-// DB 에 concepts 컬럼이 없다고 확인되면 이번 실행 동안 개념을 보내지 않는다
-let conceptsUnsupported = false;
-
 async function postSnippet(snippet: Snippet): Promise<SaveResult> {
   const config = vscode.workspace.getConfiguration('codeMemory');
   const started = Date.now();
@@ -244,7 +241,7 @@ async function postSnippet(snippet: Snippet): Promise<SaveResult> {
     code: snippet.code,
   };
   // 코드에 쓰인 개념 ID (loop · list_comp …) — 개념별 검색용 (PR #75 의 선택 필드 concepts)
-  const concepts = conceptsUnsupported ? [] : detectConcepts(snippet.code, snippet.language, snippet.function_name, STUDY_CONCEPTS).map((h) => h.id);
+  const concepts = detectConcepts(snippet.code, snippet.language, snippet.function_name, STUDY_CONCEPTS).map((h) => h.id);
   if (concepts.length) {
     body.concepts = concepts;
   }
@@ -271,15 +268,9 @@ async function postSnippet(snippet: Snippet): Promise<SaveResult> {
     }
   };
 
-  let { res, text } = await send(body);
-  let conceptNote = concepts.length ? ` · 개념 ${concepts.join(', ')}` : '';
-  // DB 에 concepts 컬럼이 아직 없으면 저장 자체가 503(id 없음) → 개념을 빼고 한 번만 다시 보낸다.
-  //   이번 실행 동안은 개념을 더 보내지 않는다 (DB 준비 후 VS Code 를 다시 열면 다시 보냄)
-  if (concepts.length && isStorageUnavailable(text, res.status)) {
-    conceptsUnsupported = true;
-    ({ res, text } = await send({ ...body, concepts: undefined }));
-    conceptNote = ' · 서버가 개념 저장을 아직 못 해서 개념 없이 저장';
-  }
+  // 다시 보내지 않는다 — id 없는 503 이어도 DB 에는 저장됐을 수 있어서 "저장 여부 확인 필요"로 안내한다 (parseSaveResponse)
+  const { res, text } = await send(body);
+  const conceptNote = concepts.length ? ` · 개념 ${concepts.join(', ')}` : '';
 
   const elapsedMs = Date.now() - started;
   // HTTP 503도 계약에 따라 읽는다. 원문 저장이 확인된 ID가 있으면 결과와 기록에 유지한다.

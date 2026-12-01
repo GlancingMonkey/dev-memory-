@@ -151,10 +151,9 @@ export class SearchError extends Error {
 export interface SearchOutcome {
   results: SearchResult[];
   check: FilterCheck;
-  conceptLocal?: boolean;   // 서버가 개념 조건을 아직 못 써서(DB 준비 전 503) 화면에서 코드로 판단해 걸렀다
 }
 
-// 검색 결과 코드에 쓰인 개념 ID — 서버가 개념 조건을 못 쓸 때 화면에서 거르는 데 쓴다
+// 검색 결과 코드에 쓰인 개념 ID — mock 일 때와 옛 서버(응답 filters 에 concept 없음)일 때 화면에서 거르는 데 쓴다
 function conceptIdsOf(r: SearchResult): string[] {
   return detectConcepts(r.code || '', r.language, r.function_name, STUDY_CONCEPTS).map((h) => h.id);
 }
@@ -194,11 +193,6 @@ export async function searchSnippets(query: string, filter: SearchFilter): Promi
     data = JSON.parse(text);
   } catch {
     data = undefined;
-  }
-  // 개념 조건은 DB 에 concepts 컬럼이 생기기 전엔 503 — 조건 없이 다시 찾아 화면에서 거른다 (그렇다고 표시)
-  if (res.status === 503 && filter.concept) {
-    const rest = await searchSnippets(query, { ...filter, concept: '' });
-    return { results: rest.results.filter((r) => conceptIdsOf(r).includes(filter.concept)), check: 'ignored', conceptLocal: true };
   }
   if (!res.ok) {
     const detail = errorDetailText(data) || text.slice(0, 300);
@@ -641,7 +635,6 @@ interface SavedSearch {
   results: SearchResult[];
   filter?: SearchFilter;
   check?: FilterCheck;
-  conceptLocal?: boolean;
 }
 const STATE_KEY = 'codeMemory.lastSearch';
 const RECENT_KEY = 'codeMemory.recentQueries';   // 최근 검색어 (최대 5개)
@@ -1241,7 +1234,7 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
           const saved = this.state.get<SavedSearch>(STATE_KEY);
           if (this.pendingQuery === undefined && saved) {
             const results = await withLocalStatus(saved.results);
-            view.webview.postMessage({ type: 'restore', query: saved.query, results, filter: saved.filter ?? null, check: saved.check ?? 'none', conceptLocal: !!saved.conceptLocal });
+            view.webview.postMessage({ type: 'restore', query: saved.query, results, filter: saved.filter ?? null, check: saved.check ?? 'none' });
           }
           this.flush();
           break;
@@ -1256,14 +1249,14 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
             if (filter.project.length > FILTER_MAX_LENGTH || filter.language.length > FILTER_MAX_LENGTH || filter.concept.length > CONCEPT_MAX_LENGTH) {
               throw new SearchError('검색 조건을 확인하세요', `프로젝트·언어 이름은 ${FILTER_MAX_LENGTH}자, 개념 ID 는 ${CONCEPT_MAX_LENGTH}자까지예요.`, 'server');
             }
-            const { results, check, conceptLocal } = await searchSnippets(msg.query, filter);
+            const { results, check } = await searchSnippets(msg.query, filter);
             if (generation !== this.searchGeneration) { break; }
             const localResults = await withLocalStatus(results);
             if (generation !== this.searchGeneration) { break; }
             view.webview.postMessage({
-              type: 'results', reqId: msg.reqId, query: msg.query, filter, check, conceptLocal: !!conceptLocal, results: localResults,
+              type: 'results', reqId: msg.reqId, query: msg.query, filter, check, results: localResults,
             });
-            await this.state.update(STATE_KEY, { query: msg.query, results, filter, check, conceptLocal: !!conceptLocal } satisfies SavedSearch);
+            await this.state.update(STATE_KEY, { query: msg.query, results, filter, check } satisfies SavedSearch);
           } catch (err) {
             if (generation !== this.searchGeneration) { break; }
             const title = err instanceof SearchError ? err.title : '검색 실패';
@@ -2533,7 +2526,7 @@ function getHtml(webview: vscode.Webview): string {
         break;
       case 'restore':
         lastQuery = msg.query;
-        setResults(msg.query, msg.results, true, msg.filter, msg.check, msg.conceptLocal);
+        setResults(msg.query, msg.results, true, msg.filter, msg.check);
         break;
       case 'sourceLocationsChanged': {
         const rows = (current ? current.results : []).concat(currentAnswer ? currentAnswer.r.sources : []);
@@ -2567,7 +2560,7 @@ function getHtml(webview: vscode.Webview): string {
         if (msg.reqId !== undefined && msg.reqId !== searchSeq) { break; }   // 범위를 바꾸기 전에 보낸 검색의 응답은 버린다
         setSearching(false);
         if (msg.query) { lastQuery = msg.query; }
-        setResults(lastQuery, msg.results, false, msg.filter, msg.check, msg.conceptLocal);
+        setResults(lastQuery, msg.results, false, msg.filter, msg.check);
         showSuggest(lastQuery);
         demoDone('search');
         if (filterOn(normFilter(msg.filter))) { demoDone('scope'); }
@@ -3075,10 +3068,10 @@ function getHtml(webview: vscode.Webview): string {
     });
   }
 
-  function setResults(query, results, restored, usedFilter, check, conceptLocal) {
+  function setResults(query, results, restored, usedFilter, check) {
     dupOpen = {};
     current = {
-      query: query, restored: restored, filter: normFilter(usedFilter), check: check || 'none', conceptLocal: !!conceptLocal,
+      query: query, restored: restored, filter: normFilter(usedFilter), check: check || 'none',
       results: results.map(function (r, i) { return Object.assign({ rank: i + 1 }, r); }),
     };
     intro.hidden = true;
@@ -3268,10 +3261,7 @@ function getHtml(webview: vscode.Webview): string {
   function renderFilterWarn() {
     const ignored = !!current && current.check === 'ignored';
     fWarn.hidden = !ignored;
-    if (ignored && current.conceptLocal) {
-      fWarn.replaceChildren(el('b', '', '서버가 아직 개념 조건을 못 써요'),
-        document.createTextNode(' — DB 에 개념 칸이 준비되기 전이라, 다른 조건으로 찾은 결과를 코드 모양으로 판단해 화면에서 걸렀어요.'));
-    } else if (ignored) {
+    if (ignored) {
       fWarn.replaceChildren(el('b', '', '서버가 범위 조건을 적용하지 않았어요'),
         document.createTextNode(' — 응답에 적용한 조건(filters)이 없어서, 전체 검색 결과를 화면에서만 걸렀어요. Backend 버전을 확인하세요.'));
     }
