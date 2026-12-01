@@ -44,7 +44,7 @@ class ConceptFilterTests(unittest.TestCase):
         with patch("backend.database.connect_db",return_value=connection),patch("backend.database.register_vector"):
             self.assertEqual(search_snippets(VECTOR,limit=2,concept=value),[])
         sql,args = connection.execute.call_args.args
-        self.assertIn("%s = ANY(concepts)",sql)
+        self.assertIn("concepts @> ARRAY[%s]::text[]",sql)
         self.assertNotIn(value,sql)
         self.assertEqual(args[-2:],(value,2))
 

@@ -56,17 +56,19 @@ run의 expected는 기존 표현 문자열 비교 방식을 유지한다. 일반
 
 ## 개념 필터: DB 담당자 인수인계
 
-DB 담당자가 실제 컬럼과 migration을 추가한다. Backend가 기대하는 계약은 다음과 같다.
+DB 담당자의 PR #77이 develop에 반영됐다. 통합 계약은 다음과 같다.
 
 | 항목 | Backend 기대값 |
 |---|---|
 | 테이블·컬럼 | public.snippets.concepts |
 | 타입 | TEXT[] |
-| 값 | 개념 ID의 문자열 배열. 미지정·기존 행은 빈 배열 또는 NULL |
-| 기본값 | 빈 배열 권장. NOT NULL 여부와 기존 행 처리 방식은 DB 담당자가 확정 |
-| 검색 | `%s = ANY(concepts)`로 정확한 ID를 찾고 다른 조건과 AND 결합 |
+| 값 | 개념 ID의 문자열 배열. 미지정·기존 행은 빈 배열 |
+| 기본값 | `NOT NULL DEFAULT '{}'::text[]` |
+| 검색 | `concepts @> ARRAY[%s]::text[]`로 정확한 ID를 찾고 다른 조건과 AND 결합 |
+| 인덱스 | `idx_snippets_concepts` GIN 인덱스 |
 
-Backend는 실제 DB·init.sql·migration을 변경하지 않았다. 필요 인덱스도 DB 담당 영역이다.
+컬럼·인덱스는 DB 담당자의 init.sql과 `database/migrations/003_add_concepts.sql`을 사용한다.
+Git 병합만으로 기존 PC의 DB가 바뀌지 않으므로 해당 DB에 migration 적용 여부를 따로 확인한다.
 개념 생략·null 저장과 개념 없는 검색은 컬럼을 참조하지 않으므로 기존 DB에서도 동작한다.
 개념을 지정한 저장·검색은 컬럼 준비 전 503이므로 조건이 적용된 것처럼 표시하지 않는다.
 기존 행에 개념을 자동 추정해 채우지 않는다. DB 타입이 TEXT[]와 다르게 정해지면 통합 전에 Backend 조건도 맞춘다.
@@ -101,8 +103,9 @@ Python·TS·JS 실행, 5초·400단계, 예외·구문 오류, 네트워크·호
 uv run --locked python - --apply < tests/manual_study_concept_check.py
 ```
 
-새 UUID 이름의 DB에서만 TEXT[] 시험 컬럼을 만들고 저장·조건 검색을 검사한 뒤 제거한다.
-현재 DB는 전후 읽기 전용 스냅샷으로 보존을 대조한다. 이 fixture는 DB 담당자의 migration을 대신하지 않는다.
+새 UUID 이름의 DB에서 DB 담당자의 init.sql과 migration을 적용해 저장·조건 검색을 검사한 뒤 제거한다.
+migration 반복 적용, 컬럼 타입·기본값·GIN 인덱스도 확인한다.
+현재 DB는 전후 읽기 전용 스냅샷으로 보존을 대조하며 해당 DB에 migration을 적용하지 않는다.
 실제 키로 공부 AI를 호출하는 것은 별도 연결 검증이다. 자동·격리 검사 통과를 실제 제공자 성공으로 기록하지 않는다.
 
 ## 2026-11-27 확인 기록
@@ -120,6 +123,15 @@ uv run --locked python - --apply < tests/manual_study_concept_check.py
 실행기의 Python은 3.11, Node는 24 계열이다. API·프롬프트·실행 시험에서 실제 공부 LLM 호출과 과금은 발생하지 않았다.
 실제 키의 공부 AI 결과·모델 접근 권한과 Windows 공부 화면 조작은 이번에 확인하지 않았다.
 `E5 warmup: OK`가 단위/DB 검사에 출력된 것은 startup을 모의 처리한 결과이며 새 임베딩 측정값이 아니다.
+
+## 2026-12-01 DB 변경 통합 확인
+
+- DB PR #77을 반영하고 개념 검색을 GIN 인덱스에 대응하는 배열 포함 조건으로 맞췄다.
+- Backend·RAG 단위 검사 139개와 실제 Extension의 11개 모드 계약 대조를 다시 통과했다.
+- 별도 PostgreSQL DB에서 최신 init.sql, migration 반복 적용, 컬럼 기본값·GIN 인덱스,
+  기존 7개 필드 저장·개념 저장·검색 조건 적용을 확인했다. 시험 DB는 제거했다.
+- 현재 연결된 평가 DB는 읽기 전용으로 전후 스냅샷을 대조해 행 수·내용 보존을 확인했다.
+  해당 DB에 migration은 적용하지 않았다. 실제 제공자 AI 호출과 Windows 화면 검증은 별도다.
 
 ## 공식 구현 근거
 

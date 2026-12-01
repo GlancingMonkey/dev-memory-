@@ -1,7 +1,7 @@
-"""Verify the proposed TEXT[] DB contract in a disposable DB, not the user's DB.
+"""Verify the merged TEXT[] DB contract in a disposable DB, not the user's DB.
 
 uv run --locked python - --apply < tests/manual_study_concept_check.py
-The ALTER TABLE below is a test fixture only; DB migrations belong to DB owner.
+Only the disposable DB uses the DB owner's init.sql and concepts migration.
 """
 
 import argparse
@@ -46,7 +46,25 @@ def main():
             return psycopg.connect(dsn,dbname=name,connect_timeout=5)
         with connect() as connection:
             connection.execute(Path("database/init.sql").read_text())
-            connection.execute("ALTER TABLE public.snippets ADD COLUMN concepts TEXT[] NOT NULL DEFAULT '{}'")
+        migration = Path("database/migrations/003_add_concepts.sql").read_text()
+        with connect() as connection:
+            connection.execute(migration)
+        with connect() as connection:
+            connection.execute(migration)
+            column = connection.execute("""
+                SELECT data_type, udt_name, is_nullable, column_default
+                FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'snippets'
+                  AND column_name = 'concepts'
+            """).fetchone()
+            assert column[:3] == ('ARRAY', '_text', 'NO'), column
+            assert column[3] == "'{}'::text[]", column
+            index = connection.execute("""
+                SELECT indexdef FROM pg_indexes
+                WHERE schemaname = 'public' AND tablename = 'snippets'
+                  AND indexname = 'idx_snippets_concepts'
+            """).fetchone()
+            assert index and 'USING gin (concepts)' in index[0], index
         vector = [1.0]+[0.0]*767
         base = {"project_name":"study-alpha","file_path":"a.py","language":"python",
                 "function_name":"add","start_line":1,"end_line":2,"code":"def add(a,b):\n    return a+b"}
@@ -74,7 +92,8 @@ def main():
         print("Real PostgreSQL: old 7 fields + optional concepts stored: OK")
         print("Concept WHERE before Top-K + combined project/language: OK")
         print("SQL-like concept is a value; other rows preserved: OK")
-        print("Fixture concept column only; production migration: not applied")
+        print("Merged DB schema, GIN index and repeat migration: OK")
+        print("User DB migration: not applied")
     finally:
         try:
             if created:

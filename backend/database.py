@@ -96,7 +96,7 @@ def search_snippets(
         conditions.append("lower(btrim(language)) = %s")
         params.append(filters.language)
     if filters.concept is not None:
-        conditions.append("%s = ANY(concepts)")
+        conditions.append("concepts @> ARRAY[%s]::text[]")
         params.append(filters.concept)
     where_sql = " AND ".join(conditions)
     params.append(limit)
